@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12202f">
+<title>Batteriet</title>
+<style>
+  :root{
+    --bg:#12202f; --card:#1c3047; --ink:#f6f3ee; --muted:#9fb0c2; --gold:#d4a73c;
+    --c1:#c81e1e; --c2:#e8553b; --c3:#f08c2e; --c4:#9bc53d; --c5:#4cb050; --c6:#2e9e45;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+       display:flex;flex-direction:column;align-items:center;padding:max(24px,env(safe-area-inset-top)) 16px 32px;gap:24px;
+       -webkit-user-select:none;user-select:none}
+  header{width:100%;max-width:480px;display:flex;justify-content:space-between;align-items:center}
+  h1{font-size:22px;font-weight:700;letter-spacing:.5px}
+  .status{font-size:14px;color:var(--muted);display:flex;align-items:center;gap:8px}
+  .dot{width:10px;height:10px;border-radius:50%;background:#5b6b7d}
+  .dot.on{background:#4cb050;box-shadow:0 0 8px #4cb050}
+
+  .battery-wrap{width:100%;max-width:480px;display:flex;align-items:center;gap:0;margin-top:12px}
+  .battery{flex:1;aspect-ratio:3.2/1;border:5px solid var(--gold);border-radius:22px;padding:8px;display:grid;
+           grid-template-columns:repeat(6,1fr);gap:6px;background:#0b1622;position:relative}
+  .nub{width:16px;height:38%;background:var(--gold);border-radius:0 8px 8px 0}
+  .seg{border-radius:10px;background:#22344a;transition:background .35s, opacity .35s, transform .35s;opacity:.35}
+  .seg.lit{opacity:1}
+  .seg.lit.top{transform:scaleY(1.06)}
+
+  .level{font-size:88px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+  .level small{font-size:32px;color:var(--muted);font-weight:600}
+  .caption{font-size:20px;color:var(--muted);text-align:center;min-height:28px}
+
+  .info{width:100%;max-width:480px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .box{background:var(--card);border-radius:16px;padding:16px}
+  .box .k{font-size:13px;color:var(--muted)}
+  .box .v{font-size:24px;font-weight:700;margin-top:4px}
+
+  button{width:100%;max-width:480px;font-size:19px;font-weight:700;padding:18px;border-radius:16px;border:0;
+         background:var(--gold);color:#12202f}
+  button.secondary{background:transparent;color:var(--ink);border:2px solid #34506e}
+  .err{color:#ff8a70;font-size:15px;max-width:480px;text-align:center;min-height:20px}
+  .hint{color:var(--muted);font-size:13px;max-width:480px;text-align:center;line-height:1.45}
+</style>
+</head>
+<body>
+  <header>
+    <h1>Batteriet</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">Ikke forbundet</span></div>
+  </header>
+
+  <div class="battery-wrap" aria-label="Batteri med 6 felter">
+    <div class="battery" id="battery">
+      <div class="seg" data-i="1"></div><div class="seg" data-i="2"></div><div class="seg" data-i="3"></div>
+      <div class="seg" data-i="4"></div><div class="seg" data-i="5"></div><div class="seg" data-i="6"></div>
+    </div>
+    <div class="nub"></div>
+  </div>
+
+  <div class="level" id="level">–<small> / 6</small></div>
+  <div class="caption" id="caption">Forbind for at se niveauet</div>
+
+  <div class="info">
+    <div class="box"><div class="k">Enhedens batteri</div><div class="v" id="batt">–</div></div>
+    <div class="box"><div class="k">Sidst opdateret</div><div class="v" id="time">–</div></div>
+  </div>
+
+  <button id="connect">Forbind til Batteriet</button>
+  <button id="demo" class="secondary">Demo uden enhed</button>
+  <div class="err" id="err"></div>
+  <p class="hint">Virker i Bluefy på iPhone og i Chrome på Android og computer. Safari på iPhone understøtter ikke Bluetooth fra websider.</p>
+
+<script>
+const SERVICE_UUID = '1a300673-d6c3-4bf5-9bb5-9d3d5cd6aff9';
+const LEVEL_UUID   = 'c798ba77-c6e0-4886-b877-6e8af5bc3d39';
+const COLORS = ['--c1','--c2','--c3','--c4','--c5','--c6'].map(v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+const TEXT = {1:'Helt tom',2:'Meget lav',3:'Lav',4:'Okay',5:'God',6:'Fuld'};
+
+const $ = id => document.getElementById(id);
+let device = null, demoTimer = null;
+
+function render(level){
+  const segs = document.querySelectorAll('.seg');
+  segs.forEach((s,i)=>{
+    const lit = level && i < level;
+    s.classList.toggle('lit', !!lit);
+    s.classList.toggle('top', !!lit && i === level-1);
+    s.style.background = lit ? COLORS[level-1] : '#22344a';
+  });
+  $('level').innerHTML = (level || '–') + '<small> / 6</small>';
+  $('level').style.color = level ? COLORS[level-1] : 'var(--ink)';
+  $('caption').textContent = level ? TEXT[level] : 'Forbind for at se niveauet';
+  $('time').textContent = level ? new Date().toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '–';
+}
+
+function setStatus(on, text){
+  $('dot').classList.toggle('on', on);
+  $('statusText').textContent = text;
+}
+
+async function connect(){
+  $('err').textContent = '';
+  stopDemo();
+  if (!navigator.bluetooth){
+    $('err').textContent = 'Denne browser har ikke Web Bluetooth. Åbn siden i Bluefy (iPhone) eller Chrome (Android/PC).';
+    return;
+  }
+  try{
+    device = await navigator.bluetooth.requestDevice({
+      filters:[{name:'Batteriet'},{services:[SERVICE_UUID]}],
+      optionalServices:[SERVICE_UUID,'battery_service']
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnect);
+    await openGatt();
+  }catch(e){
+    if (e.name !== 'NotFoundError') $('err').textContent = 'Fejl: ' + e.message;
+  }
+}
+
+async function openGatt(){
+  setStatus(false,'Forbinder…');
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(SERVICE_UUID);
+  const ch = await svc.getCharacteristic(LEVEL_UUID);
+  ch.addEventListener('characteristicvaluechanged', e => render(e.target.value.getUint8(0)));
+  await ch.startNotifications();
+  const v = await ch.readValue();
+  render(v.getUint8(0));
+
+  try{
+    const bs = await server.getPrimaryService('battery_service');
+    const bc = await bs.getCharacteristic('battery_level');
+    bc.addEventListener('characteristicvaluechanged', e => $('batt').textContent = e.target.value.getUint8(0) + ' %');
+    await bc.startNotifications();
+    $('batt').textContent = (await bc.readValue()).getUint8(0) + ' %';
+  }catch(e){ $('batt').textContent = '–'; }
+
+  setStatus(true,'Forbundet');
+  $('connect').textContent = 'Afbryd';
+}
+
+async function onDisconnect(){
+  setStatus(false,'Forbindelse tabt, prøver igen…');
+  for (let i=0;i<5;i++){
+    await new Promise(r=>setTimeout(r,2000));
+    try{ await openGatt(); return; }catch(e){}
+  }
+  setStatus(false,'Ikke forbundet');
+  $('connect').textContent = 'Forbind til Batteriet';
+}
+
+$('connect').addEventListener('click', ()=>{
+  if (device && device.gatt.connected){
+    device.removeEventListener('gattserverdisconnected', onDisconnect);
+    device.gatt.disconnect();
+    device = null;
+    setStatus(false,'Ikke forbundet');
+    $('connect').textContent = 'Forbind til Batteriet';
+    render(0); $('batt').textContent='–';
+  } else connect();
+});
+
+function stopDemo(){ if (demoTimer){ clearInterval(demoTimer); demoTimer=null; $('demo').textContent='Demo uden enhed'; } }
+$('demo').addEventListener('click', ()=>{
+  if (demoTimer){ stopDemo(); render(0); setStatus(false,'Ikke forbundet'); return; }
+  let l = 1; render(l); setStatus(false,'Demo');
+  $('demo').textContent = 'Stop demo';
+  demoTimer = setInterval(()=>{ l = l % 6 + 1; render(l); }, 1200);
+});
+
+// Tryk på et felt i demo for at vælge niveau
+document.getElementById('battery').addEventListener('click', e=>{
+  const s = e.target.closest('.seg'); if (!s || (device && device.gatt.connected)) return;
+  stopDemo(); setStatus(false,'Demo'); render(+s.dataset.i);
+});
+
+render(0);
+</script>
+</body>
+</html>
