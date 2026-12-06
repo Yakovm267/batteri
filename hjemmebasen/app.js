@@ -99,30 +99,7 @@ const KEY = 'hjemmebasen.v2';
 let S = load();
 function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
-function role() {
-  const R = ROLLER[S.role];
-  if (!R || !S.live || typeof SEATS === 'undefined') return R;
-  const me = SEATS[S.live.seat].p, b = SEATS[S.live.buddy || SEAT_BUDDY[S.live.seat]].p;
-  return { ...R, mig: me, buddy: b, person: `${P(me).navn} · plads ${S.live.seat} i rum ${S.live.code}` };
-}
-/* Familiens batterier: i live-rummet er det de andre i rummet */
-const fam = () => (S.live && typeof liveFamily === 'function') ? liveFamily() : S.family;
-/* Buddyens status: i live-rummet kommer den direkte fra buddyens telefon */
-function theirs() {
-  if (S.live && typeof liveOthers === 'function') {
-    const bs = S.live.buddy || SEAT_BUDDY[S.live.seat], m = liveOthers().find(x => x.seat === bs);
-    return m ? { type: m.status || 'ok', at: m.statusAt || m.at, online: m.online } : { type: 'ok', at: now(), offline: true };
-  }
-  return S.buddy.theirs;
-}
-const ls = () => { if (typeof liveSync === 'function') liveSync(); };
-const callerP = () => { const f = S.buddy.theirs && S.buddy.theirs.from; return P(f && typeof SEATS !== 'undefined' && SEATS[f] ? SEATS[f].p : role().buddy); };
-function liveChatIds() {
-  if (!S.live || typeof liveOthers !== 'function') return null;
-  const ids = ['live-all', ...liveOthers().map(m => 'live-' + m.seat)];
-  Object.keys(S.chats || {}).forEach(k => { if (k.startsWith('live-') && !ids.includes(k)) ids.push(k); });
-  return ids;
-}
+function role() { return ROLLER[S.role]; }
 
 const MODULER = [
   ['batteri', 'batt', 'Mit batteri', 'Dit eget batteri på forsiden'],
@@ -240,8 +217,8 @@ function notifs() {
     if (!on(def[4]) || !S.notif[type]) { hidden.n++; return; }
     out.push({ type, ic, color, t, small, href });
   };
-  if (S.buddy.call) add('buddy', 'phone', 'var(--red)', `${P(S.buddy.theirs.from && typeof SEATS !== 'undefined' && SEATS[S.buddy.theirs.from] ? SEATS[S.buddy.theirs.from].p : R.buddy).navn} har trykket "Ring til mig"`, siden(S.buddy.theirs.at), '#/buddy');
-  fam().filter(f => f.niveau <= 2 && !f.charging && f.show).forEach(f => {
+  if (S.buddy.call) add('buddy', 'phone', 'var(--red)', `${P(R.buddy).navn} har trykket "Ring til mig"`, siden(S.buddy.theirs.at), '#/buddy');
+  S.family.filter(f => f.niveau <= 2 && !f.charging && f.show).forEach(f => {
     if (!f.notify) { hidden.n++; return; }
     add('familie', 'famkompas', FARVE(f.niveau), `${P(f.id).navn} er på trin ${f.niveau} i dag`, S.agreement ? 'Se jeres familieaftale' : 'Ingen aftale endnu', '#/familiekompas');
   });
@@ -380,11 +357,9 @@ function login() {
     <div class="sec" style="margin:8px 4px 0">Hvordan vil du prøve den?</div>
     ${Object.entries(ROLLER).map(([k, r]) => `<button class="rolecard" data-role="${k}">${av(r.mig, 'lg')}
       <div class="grow"><b style="font-size:17px">${r.titel}</b><div class="small muted">Du er ${esc(r.person)}. ${esc(r.beskrivelse)}</div></div>${svg('chev', 'chev')}</button>`).join('')}
-    <button class="rolecard" id="liveNew" style="background:var(--teal);color:var(--cream)"><span class="av lg" style="background:var(--mustard)">${svg('people')}</span><div class="grow"><b style="font-size:17px">Live-demo for 2–7 personer</b><div class="small" style="opacity:.9">Start et rum og vis QR-koden. I ser hinandens batteri og status og kan skrive sammen.</div></div>${svg('chev', 'chev')}</button>
     <p class="tiny muted">Rollen er et privat valg. Den bestemmer kun, hvad du ser først. Ingen får en titel som "veteran" eller "pårørende".</p>
     <a class="call" href="#/hjaelp" style="margin-top:auto">${svg('help')}<div><b>Brug for hjælp?</b><span>Hele hjælpekataloget virker uden login.</span></div></a>
     <p class="tiny muted" style="text-align:center">Prototype. Personerne er fiktive. Hjælpekataloget er rigtigt med kilde og dato. Alt gemmes kun på denne telefon.</p></div>`;
-  $('#liveNew').onclick = () => liveNewRoom();
   $$('[data-role]').forEach(b => b.onclick = () => {
     startRole(b.dataset.role);
     history.replaceState(null, '', location.pathname + '#/');
@@ -416,12 +391,11 @@ function dayRowHTML(key) {
 }
 function home() {
   const R = role(), b = P(R.buddy);
-  const low = fam().filter(f => f.show && f.notify && f.niveau <= 2 && !f.charging);
+  const low = S.family.filter(f => f.show && f.notify && f.niveau <= 2 && !f.charging);
   const v = vidsteIdag();
   shell(`
     ${on('buddy') && S.buddy.call ? `<a class="banner" href="#/buddy">${svg('phone')}<div class="grow"><b>${esc(b.navn)} har trykket "Ring til mig"</b><div class="small">${siden(S.buddy.theirs.at)} · tryk for at se</div></div></a>` : ''}
     ${on('batteri') ? myBattHTML(S.level, { charging: S.charging, slider: true }) + `<div style="text-align:center;margin:-10px 0 16px;position:relative;z-index:1"><a class="btn sm cream" href="#/batteri">Lader op, printet og familieaftalen</a></div>` : ''}
-    ${S.live ? liveBoxHTML() : ''}
     ${on('familie') && low.length ? `<a class="card cream" href="#/familiekompas" style="border-left:8px solid ${FARVE(low[0].niveau)}"><b>${esc(P(low[0].id).navn)} er på trin ${low[0].niveau} i dag.</b> <span class="muted small">${low.length > 1 ? `Også ${low.slice(1).map(f => P(f.id).navn).join(' og ')}. ` : ''}Se Familiekompas.</span></a>` : ''}
     ${on('kalender') ? `<div id="calBox">${calHTML()}</div><div id="dayBox">${dayRowHTML(S.selDay || dk(new Date()))}</div>` : ''}
     ${on('vidste') && v ? `<a class="red" href="#/tilbud/${v.id}"><h2>Vidste du at</h2><p>${esc(v.didYouKnow.replace(/^Vidste du,? at /i, '… '))}</p><span class="more">Læs mere</span></a>` : ''}
@@ -443,7 +417,7 @@ const SERVICE_UUID = '1a300673-d6c3-4bf5-9bb5-9d3d5cd6aff9', LEVEL_UUID = 'c798b
 function setLevel(l, src = 'app') {
   l = Math.max(1, Math.min(6, l | 0));
   if (l === S.level && !S.charging && src === S.levelSrc) return;
-  S.level = l; S.charging = false; S.levelAt = now(); S.levelSrc = src; save(); vib(12); ls();
+  S.level = l; S.charging = false; S.levelAt = now(); S.levelSrc = src; save(); vib(12);
   const box = $('#myBatt'); if (box) { box.outerHTML = myBattHTML(S.level, { slider: true }); bindSlider(); }
   const cb = $('#chargeBtn'); if (cb) cb.textContent = '⚡ Lader op';
 }
@@ -504,7 +478,7 @@ function batteri() {
     <div class="note"><b>Ingen overvågning.</b> Kun mellem personer, der begge har sagt ja. Intet smartwatch, ingen automatisk udledning af humør eller helbred. Idé: Katalin.</div>
     ${helpLine()}${foot()}`, { title: 'Mit batteri', icon: 'batt' });
   bindSlider(); renderBle();
-  $('#chargeBtn').onclick = () => { S.charging = !S.charging; S.levelAt = now(); save(); ls(); batteri(); toast(S.charging ? '⚡ Lader op: "Jeg hviler med vilje, lad mig være."' : 'Batteriet vises igen'); };
+  $('#chargeBtn').onclick = () => { S.charging = !S.charging; S.levelAt = now(); save(); batteri(); toast(S.charging ? '⚡ Lader op: "Jeg hviler med vilje, lad mig være."' : 'Batteriet vises igen'); };
   $('#agrEdit').onclick = agreementSheet;
 }
 function agreementSheet() {
@@ -520,22 +494,22 @@ function agreementSheet() {
 /* ================================================================== FAMILIEKOMPAS */
 function familiekompas() {
   const R = role();
-  const F = fam(), shown = F.filter(f => f.show), hiddenN = F.length - shown.length;
+  const shown = S.family.filter(f => f.show), hiddenN = S.family.length - shown.length;
   const me = { id: R.mig, niveau: S.level, charging: S.charging };
   const wk = addDays(mondayOf(new Date()), 7 * (S.weekOff || 0));
   const todayK = dk(new Date());
   shell(`
-    ${S.live ? liveBoxHTML(!on('familie')) : ''}${on('familie') ? `<div class="card"><h2 style="text-align:center;text-transform:uppercase;letter-spacing:.03em;font-weight:400">${S.live ? 'Rummets batterier' : 'Familie batteri'}</h2>
+    ${on('familie') ? `<div class="card"><h2 style="text-align:center;text-transform:uppercase;letter-spacing:.03em;font-weight:400">Familie batteri</h2>
       <div class="fam-wrap">
         <button class="fbw" data-me>${fbHTML(me, P(R.mig).navn[0])}<small>Mig</small></button>
-        ${shown.map(f => `<button class="fbw" data-fam="${f.id}" aria-label="${esc(P(f.id).navn)}: ${f.charging ? 'lader op' : 'trin ' + f.niveau}">${fbHTML(f, P(f.id).navn[0])}<small>${esc(P(f.id).navn)}${f.live ? ` · ${f.seat}` : ''}${f.notify ? '' : ' 🔕'}${f.live && f.status === 'call' ? ' 📞' : ''}${f.live && !f.online ? ' (væk)' : ''}</small></button>`).join('')}${S.live && !shown.length ? '<p class="small muted" style="width:100%;text-align:center">Ingen andre i rummet endnu.</p>' : ''}
-        ${S.live ? `<button class="fbw add" data-liveqr aria-label="Få flere ind i rummet"><span class="fb">${svg('plus')}</span><small>Flere ind</small></button>` : `<button class="fbw add" id="famAdd" aria-label="Tilføj familiemedlem"><span class="fb">${svg('plus')}</span><small>Tilføj</small></button>`}</div>
+        ${shown.map(f => `<button class="fbw" data-fam="${f.id}" aria-label="${esc(P(f.id).navn)}: ${f.charging ? 'lader op' : 'trin ' + f.niveau}">${fbHTML(f, P(f.id).navn[0])}<small>${esc(P(f.id).navn)}${f.notify ? '' : ' 🔕'}</small></button>`).join('')}
+        <button class="fbw add" id="famAdd" aria-label="Tilføj familiemedlem"><span class="fb">${svg('plus')}</span><small>Tilføj</small></button></div>
       <div class="row wrap" style="justify-content:center;margin-top:10px"><button class="btn sm cream" id="famMan">${svg('eye')} Hvem ser jeg? ${hiddenN ? `(${hiddenN} skjult)` : ''}</button></div>
       ${shown.filter(f => f.niveau <= 3 && !f.charging).slice(0, 1).map(f => `<div class="note" style="margin:12px 0 0;background:var(--cream)"><b>${esc(P(f.id).navn)} er på trin ${f.niveau}.</b> Jeres aftale: "${esc(f.niveau <= 2 ? S.agreement.rod : S.agreement.orange)}"</div>`).join('')}</div>` : ''}
     ${on('kalender') ? `<div class="weekhead"><button id="wPrev" aria-label="Forrige uge">${svg('left')}</button><b>UGE ${isoWeek(wk)} <span class="small muted">· ${wk.getDate()}/${wk.getMonth() + 1} – ${addDays(wk, 6).getDate()}/${addDays(wk, 6).getMonth() + 1}</span></b><button id="wNext" aria-label="Næste uge">${svg('right')}</button></div>
       <div class="week">${[0, 1, 2, 3, 4, 5, 6].map(i => { const d = addDays(wk, i), k = dk(d); const ps = S.plans.filter(p => p.date === k).sort((a, b) => a.kl.localeCompare(b.kl));
         return `<div class="d ${k === todayK ? 'today' : ''}"><div class="n">${k === todayK ? 'I DAG' : cap(DAGE[i]).slice(0, 3)}<small>${d.getDate()}/${d.getMonth() + 1}</small></div><div>${ps.length ? ps.map(p => `<div class="p"><i>${esc(p.kl || 'hele dagen')}</i>${esc(p.t)}${dotsHTML(p.hvem)}</div>`).join('') : '<div class="p" style="opacity:.5">–</div>'}</div></div>`; }).join('')}</div>
-      <div class="legend">${[R.mig, ...fam().filter(f => f.show).map(f => f.id)].map(id => `<span><i style="background:${P(id).farve}">${esc(P(id).navn[0])}</i>${esc(id === R.mig ? 'Mig' : P(id).navn)}</span>`).join('')}</div>
+      <div class="legend">${[R.mig, ...S.family.filter(f => f.show).map(f => f.id)].map(id => `<span><i style="background:${P(id).farve}">${esc(P(id).navn[0])}</i>${esc(id === R.mig ? 'Mig' : P(id).navn)}</span>`).join('')}</div>
       <button class="btn block cream" id="wIcs" style="margin-bottom:14px;position:relative;z-index:1">${svg('cal')} Send ugen til telefonens kalender</button>
       <a class="card cream" href="#/importer/privat" style="display:flex;gap:14px;align-items:center"><span class="av" style="background:var(--petrol)">${svg('camera')}</span><div class="grow"><b>Tag et billede af en kalender</b><div class="small muted">Skolens ugeplan, træningstider eller et opslag. Du godkender hver linje, før den kommer i kalenderen.</div></div>${svg('chev', 'chev')}</a>` : ''}
     ${foot()}`, { title: 'Familiekompas', icon: 'famkompas', fab: on('kalender') });
@@ -548,37 +522,32 @@ function familiekompas() {
   if (on('familie')) {
     $$('[data-fam]').forEach(b => b.onclick = () => memberSheet(b.dataset.fam));
     const m = $('[data-me]'); if (m) m.onclick = () => { location.hash = '#/batteri'; };
-    const fa = $('#famAdd'); if (fa) fa.onclick = addMemberSheet;
+    $('#famAdd').onclick = addMemberSheet;
     $('#famMan').onclick = manageFamilySheet;
   }
 }
-function setVis(f, k, v) {
-  if (f.live) { S.liveVis = S.liveVis || {}; const cur = { ...liveVis(f.seat) }; cur[k] = v; if (k === 'show' && !v) cur.notify = false; if (k === 'show' && v) cur.notify = true; S.liveVis[f.seat] = cur; }
-  else { f[k] = v; if (k === 'show') f.notify = v; }
-  save();
-}
 function memberSheet(id) {
-  const f = fam().find(x => x.id === id); if (!f) return;
+  const f = S.family.find(x => x.id === id); if (!f) return;
   sheet(`<div class="row">${av(id, 'lg')}<div class="grow"><h2 style="margin:0">${esc(P(id).navn)}</h2><div class="small muted">${esc(f.rel)} · delt ${siden(f.at)}</div></div></div>
     <div style="margin:16px 0 6px;display:flex;gap:16px;align-items:center">${fbHTML(f, P(id).navn[0])}<div><b style="font-size:20px">${f.charging ? 'Lader op' : NIVEAU[f.niveau]}</b><div class="small muted">${f.charging ? 'Hviler med vilje' : `Trin ${f.niveau} af 6`}</div></div></div>
     ${f.niveau <= 3 && !f.charging ? `<div class="note" style="margin-top:12px">Jeres aftale: "${esc(f.niveau <= 2 ? S.agreement.rod : S.agreement.orange)}"</div>` : ''}
     <div class="card cream list" style="margin-top:12px">
       <div class="set"><div class="grow"><b>Vis ${esc(P(id).navn)}s batteri</b><small>Slå fra, hvis det bliver for meget. Koblingen består.</small></div><button class="toggle ${f.show ? 'on' : ''}" data-t="show" aria-label="Vis batteri"></button></div>
       <div class="set ${f.show ? '' : 'off'}"><div class="grow"><b>Giv mig besked, når ${esc(P(id).navn)} er rød</b><small>Kun trin 1–2, aldrig mere</small></div><button class="toggle ${f.notify && f.show ? 'on' : ''}" data-t="notify" aria-label="Notifikation" ${f.show ? '' : 'disabled'}></button></div></div>
-    <div class="row wrap"><a class="btn sm teal" href="#/chat${f.live ? '/live-' + f.seat : ''}">${svg('chat')} Skriv</a>${f.live ? '' : '<button class="btn sm" id="fRemove">Fjern koblingen</button>'}</div>
+    <div class="row wrap"><a class="btn sm teal" href="#/chat">${svg('chat')} Skriv</a><button class="btn sm" id="fRemove">Fjern koblingen</button>${id === role().family?.[0]?.id ? '' : ''}</div>
     <p class="tiny muted" style="margin-top:10px">${esc(P(id).navn)} får ikke besked, hvis du skjuler batteriet. Fjerner du koblingen, får den anden en neutral besked.</p>`, (el, close) => {
-    $$('[data-t]', el).forEach(b => b.onclick = () => { const k = b.dataset.t; if (k === 'notify') { if (f.live) setVis(f, 'notify', !f.notify); else { f.notify = !f.notify; save(); } } else setVis(f, 'show', !f.show); close(); familiekompas(); memberSheet(id); });
-    const fr = $('#fRemove', el); if (fr) fr.onclick = () => { S.family = S.family.filter(x => x.id !== id); save(); close(); familiekompas(); toast('Koblingen er fjernet.'); };
+    $$('[data-t]', el).forEach(b => b.onclick = () => { const k = b.dataset.t; f[k] = !f[k]; if (k === 'show' && !f.show) f.notify = false; save(); close(); familiekompas(); memberSheet(id); });
+    $('#fRemove', el).onclick = () => { S.family = S.family.filter(x => x.id !== id); save(); close(); familiekompas(); toast('Koblingen er fjernet.'); };
   });
 }
 function manageFamilySheet() {
   sheet(`<h2>Hvem ser jeg?</h2><p class="small muted">Slå batterier til og fra, så det ikke bliver overvældende. Notifikationer følger med, når et batteri er slået fra.</p>
-    <div class="card cream list" style="margin-top:12px">${fam().map(f => `<div class="set">${av(f.id)}<div class="grow"><b>${esc(P(f.id).navn)}</b><small>${esc(f.rel)} · ${f.charging ? 'lader op' : 'trin ' + f.niveau}</small></div><button class="toggle ${f.show ? 'on' : ''}" data-s="${f.id}" aria-label="Vis ${esc(P(f.id).navn)}"></button></div>`).join('')}</div>
+    <div class="card cream list" style="margin-top:12px">${S.family.map(f => `<div class="set">${av(f.id)}<div class="grow"><b>${esc(P(f.id).navn)}</b><small>${esc(f.rel)} · ${f.charging ? 'lader op' : 'trin ' + f.niveau}</small></div><button class="toggle ${f.show ? 'on' : ''}" data-s="${f.id}" aria-label="Vis ${esc(P(f.id).navn)}"></button></div>`).join('')}</div>
     <div class="row wrap"><button class="btn sm" id="allOn">Vis alle</button><button class="btn sm" id="allOff">Skjul alle</button></div>
     <button class="btn teal block" style="margin-top:14px" data-x>Færdig</button>`, (el, close) => {
-    $$('[data-s]', el).forEach(b => b.onclick = () => { const f = fam().find(x => x.id === b.dataset.s); setVis(f, 'show', !f.show); b.classList.toggle('on'); });
-    $('#allOn', el).onclick = () => { fam().forEach(f => setVis(f, 'show', true)); close(); familiekompas(); };
-    $('#allOff', el).onclick = () => { fam().forEach(f => setVis(f, 'show', false)); close(); familiekompas(); };
+    $$('[data-s]', el).forEach(b => b.onclick = () => { const f = S.family.find(x => x.id === b.dataset.s); f.show = !f.show; if (!f.show) f.notify = false; else f.notify = true; b.classList.toggle('on', f.show); save(); });
+    $('#allOn', el).onclick = () => { S.family.forEach(f => { f.show = true; f.notify = true; }); save(); close(); familiekompas(); };
+    $('#allOff', el).onclick = () => { S.family.forEach(f => { f.show = false; f.notify = false; }); save(); close(); familiekompas(); };
     $('[data-x]', el).onclick = () => { close(); familiekompas(); };
   });
 }
@@ -595,7 +564,7 @@ function addMemberSheet() {
   });
 }
 function planSheet(prefill = {}) {
-  const R = role(); const people = [R.mig, ...fam().map(f => f.id)];
+  const R = role(); const people = [R.mig, ...S.family.map(f => f.id)];
   sheet(`<h2>Ny plan</h2>
     <a class="card cream" href="#/importer/privat" style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${svg('camera', 'chev')}<div class="grow"><b>Tag et billede i stedet</b><div class="small muted">Af en ugeplan eller et opslag</div></div></a>
     <label class="lbl">Hvad?</label><input id="pT" placeholder="Fx Oscar til svømning" value="${esc(prefill.t || '')}">
@@ -795,7 +764,7 @@ function bindCheck() {
 function approveHTML() {
   const { out, skipped, dups } = expand();
   const R = role(), d = IMP.defaults || (IMP.defaults = { by: IMP.mode === 'udbyder' ? 'Aarhus' : '', m: ['v', 'p'], vis: 'offentlig', hvem: [R.mig] });
-  const people = [R.mig, ...fam().map(f => f.id)];
+  const people = [R.mig, ...S.family.map(f => f.id)];
   const dates = [...new Set(out.map(o => o.date))];
   return `<div class="note">${out.length ? `<b>Sidste skridt.</b> Sådan kommer det til at se ud: ${out.length} ${out.length === 1 ? 'aktivitet' : 'aktiviteter'} på ${dates.length} ${dates.length === 1 ? 'dag' : 'dage'}. Tryk "Godkend", når det er rigtigt.` : `<b>Intet nyt.</b> Alt i billedet findes allerede ${IMP.mode === 'privat' ? 'i din kalender' : 'i programmet'}.`}</div>
     ${dups.length || IMP.keepDups ? `<div class="card cream"><b>${IMP.keepDups ? 'Dubletter tages med' : `${dups.length} findes allerede ${IMP.mode === 'privat' ? 'i din kalender' : 'i programmet'}`}</b><div class="small muted">${IMP.keepDups ? 'Du har valgt at lægge dem ind alligevel.' : 'Samme dag, samme tid og næsten samme titel. De springes over, så intet kommer dobbelt.'}</div>
@@ -1080,20 +1049,17 @@ function overblik() {
 
 /* ================================================================== BUDDY NETVÆRK */
 function buddynet() {
-  const R = role(), b = P(R.buddy), st = { ...S.buddy, theirs: theirs() }, h = here();
-  const caller = callerP();
+  const R = role(), b = P(R.buddy), st = S.buddy, h = here();
   const ev = DEMO_EVENTS.find(e => e.by === h.cur) || DEMO_EVENTS.find(e => e.by === h.home) || DEMO_EVENTS[0];
   const evD = addDays(new Date(), ev.d);
-  const posts = (S.live ? S.feed.filter(p => p.live) : S.feed).slice().sort((a, b) => b.at - a.at);
-  const chats = liveChatIds() || ['buddy', ...S.groups.map(g => g.id)];
+  const posts = S.feed.slice().sort((a, b) => b.at - a.at);
+  const chats = ['buddy', ...S.groups.map(g => g.id)];
   shell(`
-    ${S.live ? liveBoxHTML() : ''}
-    ${on('buddy') && S.buddy.call ? `<a class="banner" href="#/buddy">${svg('phone')}<div class="grow"><b>${esc(caller.navn)} har bedt dig ringe</b><div class="small">${siden(S.buddy.theirs.at)}</div></div></a>` : ''}
-    ${on('buddy') ? `<a class="buddybar" href="#/buddy">${av(R.buddy, 'lg')}<div class="grow"><div class="small muted">Din buddy</div><b style="font-size:19px">${esc(b.navn)}</b><div class="small" style="color:${st.theirs.type === 'call' ? 'var(--red)' : 'var(--sage-ink)'};font-weight:600">${st.theirs.offline ? 'Ikke i rummet lige nu' : (st.theirs.type === 'call' ? 'Ring til mig' : 'Jeg er OK') + ' · ' + siden(st.theirs.at)}</div></div><span class="btn sm teal">Åbn</span></a>` : ''}
+    ${on('buddy') && st.call ? `<a class="banner" href="#/buddy">${svg('phone')}<div class="grow"><b>${esc(b.navn)} har bedt dig ringe</b><div class="small">${siden(st.theirs.at)}</div></div></a>` : ''}
+    ${on('buddy') ? `<a class="buddybar" href="#/buddy">${av(R.buddy, 'lg')}<div class="grow"><div class="small muted">Din buddy</div><b style="font-size:19px">${esc(b.navn)}</b><div class="small" style="color:${st.theirs.type === 'call' ? 'var(--red)' : 'var(--sage-ink)'};font-weight:600">${st.theirs.type === 'call' ? 'Ring til mig' : 'Jeg er OK'} · ${siden(st.theirs.at)}</div></div><span class="btn sm teal">Åbn</span></a>` : ''}
     ${on('feed') ? `<div class="red"><h2>${esc(ev.titel)}</h2><p>${esc(ev.tekst)}</p><div class="meta"><span>${svg('cal')} ${evD.getDate()}. ${MDR[evD.getMonth()]}</span><span>${svg('clock')} ${ev.kl}</span><span>${svg('pin')} ${esc(ev.by)}</span><span class="eks">EKSEMPEL</span></div>
       <div class="row wrap" style="margin-top:12px"><button class="btn sm cream" id="evGo">Jeg kommer</button><button class="btn sm" style="background:rgba(255,255,255,.15);color:#fff" id="evCal">Læg i kalender</button></div></div>
       <div class="seeall"><b>Fra din kreds</b><a href="#/buddynet" id="seeAll">Se alt</a></div>
-      ${S.live && !posts.length ? '<p class="small muted" style="margin:0 8px 12px;position:relative;z-index:1">Ingen opslag i rummet endnu. Del det første herunder.</p>' : ''}
       <div class="carousel">${posts.map(p => `<div class="pc"><div class="img">${illu(p.img)}</div><div class="tx"><b>${esc(P(p.fra).navn)}</b> <span class="muted tiny">${siden(p.at)}</span><div>${esc(p.t.slice(0, 70))}${p.t.length > 70 ? '…' : ''}</div></div></div>`).join('')}</div>
       <button class="card cream" id="compose" style="width:100%;display:flex;gap:12px;align-items:center">${av(R.mig)}<span class="muted grow">Del noget med din kreds …</span></button>
       <div id="allPosts">${posts.map(postHTML).join('')}</div>
@@ -1127,19 +1093,15 @@ function composeSheet() {
     <button class="btn teal block" style="margin-top:12px" id="pOk">Del</button>`, (el, close) => {
     let syn = 'Venner';
     $$('[data-s]', el).forEach(b => b.onclick = () => { syn = b.dataset.s; $$('[data-s]', el).forEach(x => x.classList.toggle('on', x === b)); });
-    $('#pOk', el).onclick = () => { const t = $('#pT', el).value.trim(); if (!t) return toast('Skriv noget først.');
-      if (S.live) { livePostSend(t, syn === 'Alle' ? 'Rummet' : syn, ['skov', 'sol', 'kaffe', 'baad'][Math.floor(Math.random() * 4)]); close(); buddynet(); toast('Delt med rummet.'); return; }
-      S.feed.push({ id: 'p' + now(), fra: R.mig, til: syn === 'En gruppe' ? 'Gruppen ' + (S.groups[0] || {}).navn : syn, t, at: now(), r: {}, img: ['skov', 'sol', 'kaffe', 'baad'][S.feed.length % 4] }); save(); close(); buddynet(); toast('Delt med ' + syn.toLowerCase() + '.'); };
+    $('#pOk', el).onclick = () => { const t = $('#pT', el).value.trim(); if (!t) return toast('Skriv noget først.'); S.feed.push({ id: 'p' + now(), fra: R.mig, til: syn === 'En gruppe' ? 'Gruppen ' + (S.groups[0] || {}).navn : syn, t, at: now(), r: {}, img: ['skov', 'sol', 'kaffe', 'baad'][S.feed.length % 4] }); save(); close(); buddynet(); toast('Delt med ' + syn.toLowerCase() + '.'); };
   });
 }
 function buddy() {
-  const R = role(), b = P(R.buddy), st = { ...S.buddy, theirs: theirs() }, caller = callerP();
-  const bchat = S.live ? 'live-' + (S.live.buddy || SEAT_BUDDY[S.live.seat]) : 'buddy';
+  const R = role(), b = P(R.buddy), st = S.buddy;
   shell(`${backRow('#/buddynet', 'Buddy netværk')}
-    ${S.buddy.call ? `<div class="banner">${svg('phone')}<div class="grow"><b>${esc(caller.navn)} har bedt dig ringe</b><div class="small">${siden(S.buddy.theirs.at)}</div></div><button class="btn sm cream" id="ack">Jeg ringer</button></div>` : ''}
+    ${st.call ? `<div class="banner">${svg('phone')}<div class="grow"><b>${esc(b.navn)} har bedt dig ringe</b><div class="small">${siden(st.theirs.at)}</div></div><button class="btn sm cream" id="ack">Jeg ringer</button></div>` : ''}
     <div class="buddybar">${av(R.buddy, 'lg')}<div class="grow"><div class="small muted">Din buddy</div><b style="font-size:19px">${esc(b.navn)}</b>
-      <div class="small" style="color:${st.theirs.type === 'call' ? 'var(--red)' : 'var(--sage-ink)'};font-weight:600">${st.theirs.offline ? 'Ikke i rummet lige nu' : (st.theirs.type === 'call' ? 'Ring til mig' : 'Jeg er OK') + ' · ' + siden(st.theirs.at)}</div></div>${on('chat') ? `<a class="btn sm teal" href="#/chat/${bchat}">Chat</a>` : ''}</div>
-    ${S.live ? `<label class="lbl" style="position:relative;z-index:1">Min buddy i rummet</label><select id="bSel" style="position:relative;z-index:1">${Object.keys(SEATS).filter(k => k !== S.live.seat).map(k => `<option value="${k}" ${k === (S.live.buddy || SEAT_BUDDY[S.live.seat]) ? 'selected' : ''}>${k}: ${esc(P(SEATS[k].p).navn)}${liveOthers().some(m => m.seat === k && m.online) ? ' (her)' : ''}</option>`).join('')}</select>` : ''}
+      <div class="small" style="color:${st.theirs.type === 'call' ? 'var(--red)' : 'var(--sage-ink)'};font-weight:600">${st.theirs.type === 'call' ? 'Ring til mig' : 'Jeg er OK'} · ${siden(st.theirs.at)}</div></div>${on('chat') ? '<a class="btn sm teal" href="#/chat/buddy">Chat</a>' : ''}</div>
     <div class="sec">Fortæl ${esc(b.navn)}, hvordan det går</div>
     <div class="bigbtns"><button class="bigbtn ok" id="ok">${svg('check')}Jeg er OK<small>${esc(b.navn)} ser status og tid</small></button>
       <button class="bigbtn call" id="call">${svg('phone')}Ring til mig<small>${esc(b.navn)} får besked med det samme</small></button></div>
@@ -1147,34 +1109,33 @@ function buddy() {
     <div class="card"><h2>Invitér</h2><p class="small muted">Hjemmebasen vokser gennem tillid. En kode virker én gang i 7 dage.</p>
       ${S.invites.length ? `<div class="code" style="margin-top:10px">${S.invites[S.invites.length - 1].code}</div>` : ''}<button class="btn block cream" style="margin-top:10px" id="inv">Lav en invitationskode</button></div>
     <div class="card"><h2>Skift buddy</h2><p class="small muted">Du har én buddy ad gangen. Spørger du en ny, gælder den gamle stadig, indtil den nye siger ja, så du aldrig står alene.</p></div>
-    ${S.live ? '' : `<div class="card"><h2>Demo</h2><button class="btn block cream" style="margin-top:6px" id="sim">Simulér: ${esc(b.navn)} trykker "Ring til mig"</button></div>`}
+    <div class="card"><h2>Demo</h2><button class="btn block cream" style="margin-top:6px" id="sim">Simulér: ${esc(b.navn)} trykker "Ring til mig"</button></div>
     <div class="note"><b>En buddy er en kammerat, ikke en behandler.</b> Har du brug for professionel hjælp, så ring til Veterancentret på 72 81 97 00, døgnet rundt.</div>${foot()}`, { title: 'Buddy', icon: 'people' });
-  $('#ok').onclick = () => { S.buddy.mine = { type: 'ok', at: now() }; if (!S.live) sysMsg('buddy', `${P(R.mig).navn}: Jeg er OK ✔`); save(); ls(); vib(20); toast(`${b.navn} kan se, at du er OK.`); buddy(); };
-  $('#call').onclick = () => { S.buddy.mine = { type: 'call', at: now() }; if (!S.live) sysMsg('buddy', `${P(R.mig).navn} har trykket "Ring til mig"`); save(); ls(); vib([30, 40, 30]); toast(`${b.navn} har fået besked.`); buddy();
-    if (!S.live) setTimeout(() => { addMsg('buddy', R.buddy, 'Jeg har set det. Jeg ringer nu. (demo)'); toast(S.discreet ? 'Ny besked' : `${b.navn}: Jeg ringer nu.`); }, 3500); };
-  const bs = $('#bSel'); if (bs) bs.onchange = () => { S.live.buddy = bs.value; save(); ls(); buddy(); toast(`Din buddy er nu ${P(SEATS[bs.value].p).navn}.`); };
+  $('#ok').onclick = () => { S.buddy.mine = { type: 'ok', at: now() }; sysMsg('buddy', `${P(R.mig).navn}: Jeg er OK ✔`); save(); vib(20); toast(`${b.navn} kan se, at du er OK.`); buddy(); };
+  $('#call').onclick = () => { S.buddy.mine = { type: 'call', at: now() }; sysMsg('buddy', `${P(R.mig).navn} har trykket "Ring til mig"`); save(); vib([30, 40, 30]); toast(`${b.navn} har fået besked.`); buddy();
+    setTimeout(() => { addMsg('buddy', R.buddy, 'Jeg har set det. Jeg ringer nu. (demo)'); toast(S.discreet ? 'Ny besked' : `${b.navn}: Jeg ringer nu.`); }, 3500); };
   $('#inv').onclick = () => { const code = 'HB-' + Math.random().toString(36).slice(2, 6).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(); S.invites.push({ code, until: now() + 7 * DAY }); save(); buddy(); };
-  const simB = $('#sim'); if (simB) simB.onclick = () => { S.buddy.theirs = { type: 'call', at: now() }; S.buddy.call = true; save(); vib([60, 60, 60]); toast(S.discreet ? 'Ny notifikation' : `${b.navn} har trykket "Ring til mig"`); location.hash = '#/'; };
-  const ack = $('#ack'); if (ack) ack.onclick = () => { S.buddy.call = false; S.buddy.theirs = { type: 'ok', at: now() }; if (S.live) { const f = S.buddy.lastFrom; } else sysMsg('buddy', `${P(R.mig).navn} ringer op`); save(); toast(S.live ? 'Godt. Ring eller gå over til dem.' : 'I en rigtig app ringer du nu op.'); buddy(); };
+  $('#sim').onclick = () => { S.buddy.theirs = { type: 'call', at: now() }; S.buddy.call = true; save(); vib([60, 60, 60]); toast(S.discreet ? 'Ny notifikation' : `${b.navn} har trykket "Ring til mig"`); location.hash = '#/'; };
+  const ack = $('#ack'); if (ack) ack.onclick = () => { S.buddy.call = false; S.buddy.theirs = { type: 'ok', at: now() }; sysMsg('buddy', `${P(R.mig).navn} ringer op`); save(); toast('I en rigtig app ringer du nu op.'); buddy(); };
 }
 
 /* ------------------------------------------------------------------ chat */
 function addMsg(chat, fra, t) { (S.chats[chat] = S.chats[chat] || []).push({ fra, t, at: now() }); if (fra !== role().mig && !location.hash.endsWith('/' + chat)) S.unread[chat] = (S.unread[chat] || 0) + 1; save(); if (location.hash.endsWith('/chat/' + chat)) renderMsgs(chat); }
 function sysMsg(chat, t) { (S.chats[chat] = S.chats[chat] || []).push({ sys: true, t, at: now() }); save(); }
-function chatName(id) { const R = role(); if (id === 'live-all') return 'Rummet ' + (S.live ? S.live.code : '') + ' (alle)'; if (id.startsWith('live-')) { const s = id.slice(5); return (SEATS[s] ? P(SEATS[s].p).navn : s) + ' · plads ' + s + (S.live && (S.live.buddy || SEAT_BUDDY[S.live.seat]) === s ? ' (buddy)' : ''); } if (id === 'buddy') return P(R.buddy).navn + ' (buddy)'; if (id.startsWith('dm-')) return P(id.slice(3)).navn; const g = S.groups.find(g => g.id === id); return g ? g.navn : 'Chat'; }
+function chatName(id) { const R = role(); if (id === 'buddy') return P(R.buddy).navn + ' (buddy)'; if (id.startsWith('dm-')) return P(id.slice(3)).navn; const g = S.groups.find(g => g.id === id); return g ? g.navn : 'Chat'; }
 function chatRowHTML(id) {
   const R = role(), m = (S.chats[id] || []).slice(-1)[0], n = S.unread[id] || 0;
-  const who = id === 'buddy' ? R.buddy : id.startsWith('dm-') ? id.slice(3) : (id.startsWith('live-') && id !== 'live-all' && SEATS[id.slice(5)]) ? SEATS[id.slice(5)].p : null;
+  const who = id === 'buddy' ? R.buddy : id.startsWith('dm-') ? id.slice(3) : null;
   return `<a class="li" href="#/chat/${id}">${who ? av(who) : `<span class="av" style="background:var(--teal)">${svg('people')}</span>`}
     <div class="grow"><b>${esc(chatName(id))}</b><div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m ? esc(S.discreet ? 'Ny besked' : m.sys ? m.t : (m.fra === R.mig ? 'Dig: ' : '') + m.t) : 'Ingen beskeder endnu'}</div></div>
     ${n ? `<span class="tag" style="background:var(--red);color:#fff">${n}</span>` : `<span class="tiny muted">${m ? hhmm(m.at) : ''}</span>`}</a>`;
 }
 function chatList() {
-  const ids = liveChatIds() || ['buddy', ...Object.keys(S.chats).filter(k => k.startsWith('dm-')), ...S.groups.map(g => g.id)];
-  shell(`${backRow('#/buddynet', 'Buddy netværk')}${S.live ? liveBoxHTML() : ''}<div class="card list">${ids.map(chatRowHTML).join('')}</div>
-    ${S.live ? '<p class="small muted" style="margin:0 8px 12px;position:relative;z-index:1">Beskeder går direkte mellem telefonerne i rummet. Kommer man ind senere, får man de seneste beskeder fra dem, der er her.</p>' : `<button class="btn block cream" id="newGroup" style="position:relative;z-index:1">${svg('plus')} Opret en gruppe</button>`}
+  const ids = ['buddy', ...Object.keys(S.chats).filter(k => k.startsWith('dm-')), ...S.groups.map(g => g.id)];
+  shell(`${backRow('#/buddynet', 'Buddy netværk')}<div class="card list">${ids.map(chatRowHTML).join('')}</div>
+    <button class="btn block cream" id="newGroup" style="position:relative;z-index:1">${svg('plus')} Opret en gruppe</button>
     <div class="note" style="margin-top:12px"><b>Lukket og uden titler.</b> Kun inviterede kan skrive sammen. Planlagt: end-to-end-kryptering, billeder og talebeskeder.</div>${foot()}`, { title: 'Chat', icon: 'chat' });
-  const ng = $('#newGroup'); if (ng) ng.onclick = () => sheet(`<h2>Opret gruppe</h2><label class="lbl">Navn</label><input id="gN" placeholder="Fx Pårørende København"><button class="btn teal block" style="margin-top:14px" id="gOk">Opret</button>
+  $('#newGroup').onclick = () => sheet(`<h2>Opret gruppe</h2><label class="lbl">Navn</label><input id="gN" placeholder="Fx Pårørende København"><button class="btn teal block" style="margin-top:14px" id="gOk">Opret</button>
     <p class="tiny muted" style="margin-top:10px">Grupper uden aktivitet sover efter 30 dage og slettes efter 60.</p>`, (el, close) => {
     $('#gOk', el).onclick = () => { const n = $('#gN', el).value.trim(); if (!n) return toast('Giv gruppen et navn.'); const id = 'g' + now(); S.groups.push({ id, navn: n, medl: 1 }); S.chats[id] = []; sysMsg(id, `Du oprettede gruppen "${n}"`); save(); close(); location.hash = '#/chat/' + id; };
   });
@@ -1188,16 +1149,14 @@ function chatRoom(id) {
   app().appendChild(c); renderMsgs(id);
   $('#cf').onsubmit = e => {
     e.preventDefault(); const t = $('#ci').value.trim(); if (!t) return;
-    $('#ci').value = '';
-    if (id.startsWith('live-')) { if (!S.live) return toast('Du er ikke i et live-rum.'); liveSend(id, t); return; }
-    addMsg(id, role().mig, t);
+    $('#ci').value = ''; addMsg(id, role().mig, t);
     const R = role(), who = id === 'buddy' ? R.buddy : id.startsWith('dm-') ? id.slice(3) : null;
     if (who) { const pool = SVAR[who] || ['Tak for beskeden.', 'Det lyder godt.', 'Jeg vender tilbage.']; S.replyIdx = ((S.replyIdx || 0) + 1) % pool.length; const txt = pool[S.replyIdx]; setTimeout(() => addMsg(id, who, txt + ' (demo)'), 2200); }
   };
 }
 function renderMsgs(id) {
   const box = $('#msgs'); if (!box) return;
-  const R = role(), grp = !(id === 'buddy' || id.startsWith('dm-') || (id.startsWith('live-') && id !== 'live-all'));
+  const R = role(), grp = !(id === 'buddy' || id.startsWith('dm-'));
   box.innerHTML = (S.chats[id] || []).map(m => m.sys ? `<div class="msg sys">${esc(m.t)} · ${hhmm(m.at)}</div>` :
     `<div class="msg ${m.fra === R.mig ? 'me' : ''}">${grp && m.fra !== R.mig ? `<div class="who">${esc(P(m.fra).navn)}</div>` : ''}${esc(m.t)}<div class="tm">${hhmm(m.at)}</div></div>`).join('') || '<div class="empty">Skriv den første besked.</div>';
   window.scrollTo(0, document.body.scrollHeight);
@@ -1211,10 +1170,6 @@ function profil() {
     <div class="card cream"><div class="row">${av(R.mig, 'lg')}<div class="grow"><b style="font-size:20px">${esc(P(R.mig).navn)}</b><div class="small muted">Demo-profil · ${esc(R.person)}</div></div></div></div>
     <a class="card" href="#/notifikationer" style="display:flex;gap:12px;align-items:center"><span class="av" style="background:var(--red)">${svg('bell')}</span><div class="grow"><b>Notifikationer</b><div class="small muted">${N.list.length} til dig nu${N.hidden ? ` · ${N.hidden} holdt tilbage af dine valg` : ''}</div></div>${svg('chev', 'chev')}</a>
 
-    ${S.live ? `<div class="sec">Live-rum</div>${liveBoxHTML()}<div class="card list">
-      <button class="li" data-liveqr>${svg('camera', 'chev')}<div class="grow"><b>Vis QR til rummet</b><div class="small muted">Så andre kan komme ind på en ledig plads</div></div>${svg('chev', 'chev')}</button>
-      <button class="li" id="liveSeat">${svg('user', 'chev')}<div class="grow"><b>Skift plads</b><div class="small muted">Du er ${esc(P(R.mig).navn)} på plads ${S.live.seat}</div></div>${svg('chev', 'chev')}</button>
-      <button class="li" id="liveOut">${svg('back', 'chev')}<div class="grow"><b>Forlad rummet</b><div class="small muted">Fortsæt alene med demodata</div></div></button></div>` : ''}
     <div class="sec">Hvor bor du og er du?</div>
     <div class="card"><label class="lbl" style="margin-top:0">Din hjemkommune</label><select id="pKom">${KOMMUNER.map(k => `<option ${k === h.home ? 'selected' : ''}>${k}</option>`).join('')}</select>
       <p class="small muted" style="margin-top:8px">Hjemkommunen er grundlaget for dine tilbud og notifikationer.</p>
@@ -1236,7 +1191,7 @@ function profil() {
     <div class="sec">Sikkerhed og demo</div>
     <div class="card list">
       <div class="set"><span class="ic">${svg('lock')}</span><div class="grow"><b>PIN-lås</b><small>${S.pin ? 'Slået til' : 'Beskyt appen med 4 cifre'}</small></div>${tg('data-x', 'pin', !!S.pin, 'PIN-lås')}</div>
-      ${S.live ? '' : `<button class="li" id="swap">${svg('user', 'chev')}<div class="grow"><b>Prøv den anden rolle</b><div class="small muted">Skift til ${S.role === 'veteran' ? 'pårørende (Camilla, København)' : 'veteran (Kim, Aarhus)'}</div></div>${svg('chev', 'chev')}</button>`}
+      <button class="li" id="swap">${svg('user', 'chev')}<div class="grow"><b>Prøv den anden rolle</b><div class="small muted">Skift til ${S.role === 'veteran' ? 'pårørende (Camilla, København)' : 'veteran (Kim, Aarhus)'}</div></div>${svg('chev', 'chev')}</button>
       <a class="li" href="#/om">${svg('info', 'chev')}<div class="grow"><b>Om Hjemmebasen</b><div class="small muted">Principper og kilder</div></div>${svg('chev', 'chev')}</a></div>
     <button class="btn block" id="out" style="position:relative;z-index:1">Log ud og nulstil demoen</button>${foot()}`, { title: 'Profil', icon: 'user' });
   $('#pKom').onchange = e => { S.kommune = e.target.value; if (S.loc && S.loc.kommune === S.kommune) S.loc = { mode: 'home' }; save(); profil(); toast(`Hjemkommune: ${S.kommune}`); };
@@ -1248,10 +1203,8 @@ function profil() {
   $$('[data-x]').forEach(b => b.onclick = () => { const k = b.dataset.x;
     if (k === 'pin') { if (S.pin) { S.pin = ''; save(); profil(); toast('PIN-lås er slået fra.'); } else pinSetup(); return; }
     S[k] = !S[k]; save(); profil(); });
-  const lo = $('#liveOut'); if (lo) lo.onclick = () => { liveLeave(); history.replaceState(null, '', location.pathname + '#/'); startRole(S.role || 'veteran'); route(); toast('Du har forladt rummet.'); };
-  const lsb = $('#liveSeat'); if (lsb) lsb.onclick = () => { const code = S.live.code; liveLeave(); S = {}; save(); history.replaceState(null, '', location.pathname + '?rum=' + encodeURIComponent(code)); liveLogin(code); };
-  const sw = $('#swap'); if (sw) sw.onclick = () => { startRole(S.role === 'veteran' ? 'paaroerende' : 'veteran'); location.hash = '#/'; rerender(); toast(`Du er nu ${P(role().mig).navn}.`); };
-  $('#out').onclick = () => { if (S.live) liveLeave(); S = {}; save(); IMP = null; history.replaceState(null, '', location.pathname); route(); };
+  $('#swap').onclick = () => { startRole(S.role === 'veteran' ? 'paaroerende' : 'veteran'); location.hash = '#/'; rerender(); toast(`Du er nu ${P(role().mig).navn}.`); };
+  $('#out').onclick = () => { S = {}; save(); IMP = null; history.replaceState(null, '', location.pathname); route(); };
 }
 function notifikationer() {
   const N = notifs();
@@ -1407,4 +1360,5 @@ function om() {
 /* ================================================================== start */
 if (S.extra) Object.assign(PERSONER, S.extra);
 if ('serviceWorker' in navigator && location.protocol === 'https:') { navigator.serviceWorker.register('sw.js').catch(() => {}); }
-/* Opstart sker i live.js (indlæses efter denne fil) */
+route();
+lockScreen();
