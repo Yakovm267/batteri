@@ -303,7 +303,8 @@ function shell(body, { title = '', icon = '', sub = '', fab = false } = {}) {
   $('#menuBtn').onclick = drawer;
   window.scrollTo(0, 0);
 }
-const foot = () => `<div class="foot">Prototype af Hjemmebasen. Personer, planer og aktiviteter er fiktive. Hjælpekataloget er rigtigt, med kilde og dato.</div>`;
+const HB_VERSION = 'v2.2 · live-chat';
+const foot = () => `<div class="foot">Prototype af Hjemmebasen ${HB_VERSION}. Personer, planer og aktiviteter er fiktive. Hjælpekataloget er rigtigt, med kilde og dato.</div>`;
 const helpLine = () => `<a class="helpline" href="#/hjaelp/akut">${svg('help')}Brug for hjælp nu?</a>`;
 const backRow = (href, txt) => `<a class="backrow" href="${href}">${svg('back')}${esc(txt)}</a>`;
 
@@ -365,7 +366,7 @@ function login() {
       <div class="grow"><b style="font-size:17px">${r.titel}</b><div class="small muted">Du er ${esc(r.person)}. ${esc(r.beskrivelse)}</div></div>${svg('chev', 'chev')}</button>`).join('')}
     <p class="tiny muted">Rollen er et privat valg. Den bestemmer kun, hvad du ser først. Ingen får en titel som "veteran" eller "pårørende".</p>
     <a class="call" href="#/hjaelp" style="margin-top:auto">${svg('help')}<div><b>Brug for hjælp?</b><span>Hele hjælpekataloget virker uden login.</span></div></a>
-    <p class="tiny muted" style="text-align:center">Prototype. Personerne er fiktive. Hjælpekataloget er rigtigt med kilde og dato. Alt gemmes kun på denne telefon.</p></div>`;
+    <p class="tiny muted" style="text-align:center">Prototype ${HB_VERSION}. Personerne er fiktive. Hjælpekataloget er rigtigt med kilde og dato. Alt gemmes kun på denne telefon.</p></div>`;
   $$('[data-role]').forEach(b => b.onclick = () => {
     const r = b.dataset.role, R = ROLLER[r];
     sheet(`<h2>Hvad vil du hedde?</h2><p class="small muted">Navnet bruges i appen og i chatten, så de andre kan se, hvem du er. Du kan ændre det senere under Profil.</p>
@@ -1390,4 +1391,5 @@ function om() {
 /* ================================================================== start */
 if (S.extra) Object.assign(PERSONER, S.extra);
 if ('serviceWorker' in navigator && location.protocol === 'https:') { navigator.serviceWorker.register('sw.js').catch(() => {}); }
-/* Opstart sker sidst i live.js */
+/* Opstart sker sidst i live.js. Sikkerhedsnet: mangler live.js (fx en gammel gemt index.html), starter appen alligevel. */
+setTimeout(() => { if (typeof liveConnect !== 'function' && !app().querySelector('.hdr, .login')) { route(); lockScreen(); } }, 0);
