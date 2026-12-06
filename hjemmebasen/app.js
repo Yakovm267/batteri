@@ -63,7 +63,11 @@ const dato = t => new Date(t).toLocaleDateString('da-DK', { weekday: 'long', day
 const kort = t => new Date(t).toLocaleDateString('da-DK', { day: 'numeric', month: 'short', year: 'numeric' });
 const siden = t => { const m = Math.round((now() - t) / MIN); if (m < 1) return 'lige nu'; if (m < 60) return `${m} min. siden`; const h = Math.round(m / 60); if (h < 24) return `${h} t. siden`; return `${Math.round(h / 24)} d. siden`; };
 const vib = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
-const P = id => PERSONER[id] || { navn: id || 'Ukendt', farve: '#56625f' };
+const P = id => {
+  // Ens eget navn (valgt ved login) bruges i hele appen
+  if (typeof S !== 'undefined' && S && S.myName && S.role && ROLLER[S.role] && id === ROLLER[S.role].mig) return { ...PERSONER[id], navn: S.myName };
+  return PERSONER[id] || { navn: id || 'Ukendt', farve: '#56625f' };
+};
 const av = (id, cls = '') => `<span class="av ${cls}" style="background:${P(id).farve}">${esc(P(id).navn[0])}</span>`;
 const pad = n => String(n).padStart(2, '0');
 const dk = d => { d = new Date(d); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -133,7 +137,8 @@ const on = m => !S.mods || S.mods[m] !== false;
 
 function startRole(r) {
   const R = ROLLER[r], t = now(), today = new Date();
-  S = {
+  const keep = { myName: S.myName, liveId: S.liveId, liveJoined: S.liveJoined };
+  S = { ...keep,
     role: r, pin: '', created: t, discreet: false, quiet: false,
     level: R.mitNiveau, charging: false, levelAt: t - 50 * MIN, levelSrc: 'app',
     family: R.familie.map(f => ({ id: f.id, rel: f.rel, niveau: f.niveau, show: !f.skjult, notify: !f.skjult, at: t - (f.niveau < 3 ? 35 : 140) * MIN })),
@@ -349,6 +354,7 @@ const rerender = () => route();
 /* ================================================================== login */
 function login() {
   const inv = new URLSearchParams(location.search).get('invitation');
+  if (typeof liveConnect === 'function') setTimeout(liveConnect, 0); // lyt efter, hvilke navne der er i brug
   app().innerHTML = `<div class="hills">${hillsSVG()}</div><div class="login">
     <div class="mark">HJEMMEBASEN</div>
     <p class="muted" style="text-align:center;margin-top:-4px">Overblik, overskud og omsorg for veteraner og deres nærmeste.</p>
@@ -361,9 +367,23 @@ function login() {
     <a class="call" href="#/hjaelp" style="margin-top:auto">${svg('help')}<div><b>Brug for hjælp?</b><span>Hele hjælpekataloget virker uden login.</span></div></a>
     <p class="tiny muted" style="text-align:center">Prototype. Personerne er fiktive. Hjælpekataloget er rigtigt med kilde og dato. Alt gemmes kun på denne telefon.</p></div>`;
   $$('[data-role]').forEach(b => b.onclick = () => {
-    startRole(b.dataset.role);
-    history.replaceState(null, '', location.pathname + '#/');
-    route(); toast(`Velkommen, ${P(role().mig).navn}.`);
+    const r = b.dataset.role, R = ROLLER[r];
+    sheet(`<h2>Hvad vil du hedde?</h2><p class="small muted">Navnet bruges i appen og i chatten, så de andre kan se, hvem du er. Du kan ændre det senere under Profil.</p>
+      <label class="lbl">Dit navn</label><input id="nmIn" maxlength="24" autocomplete="off" placeholder="Skriv dit eget navn">
+      <p class="tiny muted" style="margin-top:6px">Navnet skal være unikt i øvelsen, så ingen forveksles.</p>
+      <button class="btn teal block" style="margin-top:14px" id="nmOk">Log ind</button>`, (el, close) => {
+      const inp = $('#nmIn', el); setTimeout(() => inp.focus(), 50);
+      const go = () => {
+        const nm = inp.value.trim().replace(/\s+/g, ' ').slice(0, 24); if (!nm) return toast('Skriv dit navn.');
+        if (typeof liveNameTaken === 'function' && liveNameTaken(nm)) { toast(`"${nm}" er allerede taget af en anden i øvelsen. Vælg et andet navn.`, 4000); inp.focus(); inp.select(); return; }
+        close(); startRole(r); S.myName = nm; save();
+        const rp = new URLSearchParams(location.search).get('relay'); // kun til lokal test
+        history.replaceState(null, '', location.pathname + (rp ? '?relay=' + encodeURIComponent(rp) : '') + '#/');
+        route(); toast(`Velkommen, ${nm}.`);
+        if (typeof liveAfterLogin === 'function') liveAfterLogin();
+      };
+      $('#nmOk', el).onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); };
+    });
   });
 }
 
@@ -1053,7 +1073,7 @@ function buddynet() {
   const ev = DEMO_EVENTS.find(e => e.by === h.cur) || DEMO_EVENTS.find(e => e.by === h.home) || DEMO_EVENTS[0];
   const evD = addDays(new Date(), ev.d);
   const posts = S.feed.slice().sort((a, b) => b.at - a.at);
-  const chats = ['buddy', ...S.groups.map(g => g.id)];
+  const chats = [...(typeof liveChatIds === 'function' ? liveChatIds().slice(0, 4) : []), 'buddy', ...S.groups.map(g => g.id)];
   shell(`
     ${on('buddy') && st.call ? `<a class="banner" href="#/buddy">${svg('phone')}<div class="grow"><b>${esc(b.navn)} har bedt dig ringe</b><div class="small">${siden(st.theirs.at)}</div></div></a>` : ''}
     ${on('buddy') ? `<a class="buddybar" href="#/buddy">${av(R.buddy, 'lg')}<div class="grow"><div class="small muted">Din buddy</div><b style="font-size:19px">${esc(b.navn)}</b><div class="small" style="color:${st.theirs.type === 'call' ? 'var(--red)' : 'var(--sage-ink)'};font-weight:600">${st.theirs.type === 'call' ? 'Ring til mig' : 'Jeg er OK'} · ${siden(st.theirs.at)}</div></div><span class="btn sm teal">Åbn</span></a>` : ''}
@@ -1122,16 +1142,18 @@ function buddy() {
 /* ------------------------------------------------------------------ chat */
 function addMsg(chat, fra, t) { (S.chats[chat] = S.chats[chat] || []).push({ fra, t, at: now() }); if (fra !== role().mig && !location.hash.endsWith('/' + chat)) S.unread[chat] = (S.unread[chat] || 0) + 1; save(); if (location.hash.endsWith('/chat/' + chat)) renderMsgs(chat); }
 function sysMsg(chat, t) { (S.chats[chat] = S.chats[chat] || []).push({ sys: true, t, at: now() }); save(); }
-function chatName(id) { const R = role(); if (id === 'buddy') return P(R.buddy).navn + ' (buddy)'; if (id.startsWith('dm-')) return P(id.slice(3)).navn; const g = S.groups.find(g => g.id === id); return g ? g.navn : 'Chat'; }
+function chatName(id) { const R = role(); if (id.startsWith('live-') && typeof liveChatName === 'function') return liveChatName(id); if (id === 'buddy') return P(R.buddy).navn + ' (buddy)'; if (id.startsWith('dm-')) return P(id.slice(3)).navn; const g = S.groups.find(g => g.id === id); return g ? g.navn : 'Chat'; }
 function chatRowHTML(id) {
   const R = role(), m = (S.chats[id] || []).slice(-1)[0], n = S.unread[id] || 0;
-  const who = id === 'buddy' ? R.buddy : id.startsWith('dm-') ? id.slice(3) : null;
-  return `<a class="li" href="#/chat/${id}">${who ? av(who) : `<span class="av" style="background:var(--teal)">${svg('people')}</span>`}
-    <div class="grow"><b>${esc(chatName(id))}</b><div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m ? esc(S.discreet ? 'Ny besked' : m.sys ? m.t : (m.fra === R.mig ? 'Dig: ' : '') + m.t) : 'Ingen beskeder endnu'}</div></div>
+  const who = id === 'buddy' ? R.buddy : id.startsWith('dm-') ? id.slice(3) : (id.startsWith('live-') && id !== 'live-all' && typeof livePerson === 'function') ? livePerson(id) : null;
+  const liveName = id.startsWith('live-') && id !== 'live-all' && typeof liveLabel === 'function' ? liveLabel(id.slice(5)) : null;
+  const online = id.startsWith('live-') && id !== 'live-all' && typeof liveOnline === 'function' && liveOnline().some(x => x.id === id.slice(5));
+  return `<a class="li" href="#/chat/${id}">${liveName ? `<span class="av" style="background:${who ? P(who).farve : 'var(--teal)'};position:relative">${esc(liveName[0])}${online ? '<i class="ondot"></i>' : ''}</span>` : who ? av(who) : `<span class="av" style="background:var(--teal);position:relative">${svg('people')}${id === 'live-all' ? '<i class="ondot"></i>' : ''}</span>`}
+    <div class="grow"><b>${esc(chatName(id))}</b><div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m ? esc(S.discreet ? 'Ny besked' : m.sys ? m.t : (((id.startsWith('live-') ? m.fromId === S.liveId : m.fra === R.mig)) ? 'Dig: ' : (id === 'live-all' && m.fromNavn ? m.fromNavn + ': ' : '')) + m.t) : 'Ingen beskeder endnu'}</div></div>
     ${n ? `<span class="tag" style="background:var(--red);color:#fff">${n}</span>` : `<span class="tiny muted">${m ? hhmm(m.at) : ''}</span>`}</a>`;
 }
 function chatList() {
-  const ids = ['buddy', ...Object.keys(S.chats).filter(k => k.startsWith('dm-')), ...S.groups.map(g => g.id)];
+  const ids = [...(typeof liveChatIds === 'function' ? liveChatIds() : []), 'buddy', ...Object.keys(S.chats).filter(k => k.startsWith('dm-')), ...S.groups.map(g => g.id)];
   shell(`${backRow('#/buddynet', 'Buddy netværk')}<div class="card list">${ids.map(chatRowHTML).join('')}</div>
     <button class="btn block cream" id="newGroup" style="position:relative;z-index:1">${svg('plus')} Opret en gruppe</button>
     <div class="note" style="margin-top:12px"><b>Lukket og uden titler.</b> Kun inviterede kan skrive sammen. Planlagt: end-to-end-kryptering, billeder og talebeskeder.</div>${foot()}`, { title: 'Chat', icon: 'chat' });
@@ -1143,22 +1165,25 @@ function chatList() {
 function chatRoom(id) {
   if (!S.chats[id]) S.chats[id] = [];
   S.unread[id] = 0; save();
-  shell(`${backRow('#/chat', 'Alle samtaler')}<h2 style="margin:0 6px 6px;font-weight:500;position:relative;z-index:1">${esc(chatName(id))}</h2><div class="msgs" id="msgs"></div>`);
+  shell(`${backRow('#/chat', 'Alle samtaler')}<h2 style="margin:0 6px 6px;font-weight:500;position:relative;z-index:1">${esc(chatName(id))}</h2>${id === 'live-all' && typeof liveWhoHTML === 'function' ? `<p class="small muted" id="liveWho" style="margin:0 6px 6px;position:relative;z-index:1">${liveWhoHTML()}</p>` : ''}<div class="msgs" id="msgs"></div>`);
   const c = document.createElement('div'); c.className = 'composer';
   c.innerHTML = `<form class="in" id="cf"><input id="ci" placeholder="Skriv en besked" autocomplete="off" aria-label="Besked"><button class="send" aria-label="Send">${svg('send')}</button></form>`;
   app().appendChild(c); renderMsgs(id);
   $('#cf').onsubmit = e => {
     e.preventDefault(); const t = $('#ci').value.trim(); if (!t) return;
-    $('#ci').value = ''; addMsg(id, role().mig, t);
+    $('#ci').value = '';
+    if (id.startsWith('live-')) { if (typeof liveSend === 'function') liveSend(id, t); return; }
+    addMsg(id, role().mig, t);
     const R = role(), who = id === 'buddy' ? R.buddy : id.startsWith('dm-') ? id.slice(3) : null;
     if (who) { const pool = SVAR[who] || ['Tak for beskeden.', 'Det lyder godt.', 'Jeg vender tilbage.']; S.replyIdx = ((S.replyIdx || 0) + 1) % pool.length; const txt = pool[S.replyIdx]; setTimeout(() => addMsg(id, who, txt + ' (demo)'), 2200); }
   };
 }
 function renderMsgs(id) {
   const box = $('#msgs'); if (!box) return;
-  const R = role(), grp = !(id === 'buddy' || id.startsWith('dm-'));
+  const R = role(), grp = !(id === 'buddy' || id.startsWith('dm-') || (id.startsWith('live-') && id !== 'live-all'));
+  const mine = m => id.startsWith('live-') ? m.fromId === S.liveId : m.fra === R.mig;
   box.innerHTML = (S.chats[id] || []).map(m => m.sys ? `<div class="msg sys">${esc(m.t)} · ${hhmm(m.at)}</div>` :
-    `<div class="msg ${m.fra === R.mig ? 'me' : ''}">${grp && m.fra !== R.mig ? `<div class="who">${esc(P(m.fra).navn)}</div>` : ''}${esc(m.t)}<div class="tm">${hhmm(m.at)}</div></div>`).join('') || '<div class="empty">Skriv den første besked.</div>';
+    `<div class="msg ${mine(m) ? 'me' : ''}">${grp && !mine(m) ? `<div class="who">${esc(m.fromNavn || P(m.fra).navn)}</div>` : ''}${esc(m.t)}<div class="tm">${hhmm(m.at)}</div></div>`).join('') || '<div class="empty">Skriv den første besked.</div>';
   window.scrollTo(0, document.body.scrollHeight);
 }
 
@@ -1167,7 +1192,7 @@ function profil() {
   const R = role(), h = here(), N = notifs();
   const tg = (attr, val, onState, label, dis = false) => `<button class="toggle ${onState ? 'on' : ''}" ${attr}="${val}" aria-label="${esc(label)}" aria-pressed="${onState}" ${dis ? 'disabled' : ''}></button>`;
   shell(`
-    <div class="card cream"><div class="row">${av(R.mig, 'lg')}<div class="grow"><b style="font-size:20px">${esc(P(R.mig).navn)}</b><div class="small muted">Demo-profil · ${esc(R.person)}</div></div></div></div>
+    <div class="card cream"><div class="row">${av(R.mig, 'lg')}<div class="grow"><b style="font-size:20px">${esc(P(R.mig).navn)}</b><div class="small muted">${S.role === 'veteran' ? 'Prøver appen som veteran' : 'Prøver appen som pårørende'}</div></div><button class="btn sm" id="nmEdit">Skift navn</button></div></div>
     <a class="card" href="#/notifikationer" style="display:flex;gap:12px;align-items:center"><span class="av" style="background:var(--red)">${svg('bell')}</span><div class="grow"><b>Notifikationer</b><div class="small muted">${N.list.length} til dig nu${N.hidden ? ` · ${N.hidden} holdt tilbage af dine valg` : ''}</div></div>${svg('chev', 'chev')}</a>
 
     <div class="sec">Hvor bor du og er du?</div>
@@ -1194,6 +1219,11 @@ function profil() {
       <button class="li" id="swap">${svg('user', 'chev')}<div class="grow"><b>Prøv den anden rolle</b><div class="small muted">Skift til ${S.role === 'veteran' ? 'pårørende (Camilla, København)' : 'veteran (Kim, Aarhus)'}</div></div>${svg('chev', 'chev')}</button>
       <a class="li" href="#/om">${svg('info', 'chev')}<div class="grow"><b>Om Hjemmebasen</b><div class="small muted">Principper og kilder</div></div>${svg('chev', 'chev')}</a></div>
     <button class="btn block" id="out" style="position:relative;z-index:1">Log ud og nulstil demoen</button>${foot()}`, { title: 'Profil', icon: 'user' });
+  $('#nmEdit').onclick = () => sheet(`<h2>Dit navn</h2><input id="nmIn" maxlength="24" value="${esc(P(R.mig).navn)}"><button class="btn teal block" style="margin-top:14px" id="nmOk">Gem</button>`, (el, close) => {
+    $('#nmOk', el).onclick = () => { const nm = $('#nmIn', el).value.trim().replace(/\s+/g, ' ').slice(0, 24); if (!nm) return toast('Skriv et navn.');
+      if (nm.toLowerCase() !== String(S.myName || '').toLowerCase() && typeof liveNameTaken === 'function' && liveNameTaken(nm)) return toast(`"${nm}" er allerede taget. Vælg et andet navn.`, 4000);
+      S.myName = nm; save(); close(); if (typeof livePublish === 'function') livePublish(); profil(); toast(`Du hedder nu ${nm}.`); };
+  });
   $('#pKom').onchange = e => { S.kommune = e.target.value; if (S.loc && S.loc.kommune === S.kommune) S.loc = { mode: 'home' }; save(); profil(); toast(`Hjemkommune: ${S.kommune}`); };
   bindLoc();
   $$('[data-preset]').forEach(b => b.onclick = () => { const p = PRESETS[b.dataset.preset]; MODULER.forEach(([k]) => S.mods[k] = p.mods.includes(k)); S.preset = b.dataset.preset; save(); profil(); toast(`${p.navn}: gemt`); });
@@ -1203,8 +1233,8 @@ function profil() {
   $$('[data-x]').forEach(b => b.onclick = () => { const k = b.dataset.x;
     if (k === 'pin') { if (S.pin) { S.pin = ''; save(); profil(); toast('PIN-lås er slået fra.'); } else pinSetup(); return; }
     S[k] = !S[k]; save(); profil(); });
-  $('#swap').onclick = () => { startRole(S.role === 'veteran' ? 'paaroerende' : 'veteran'); location.hash = '#/'; rerender(); toast(`Du er nu ${P(role().mig).navn}.`); };
-  $('#out').onclick = () => { S = {}; save(); IMP = null; history.replaceState(null, '', location.pathname); route(); };
+  $('#swap').onclick = () => { startRole(S.role === 'veteran' ? 'paaroerende' : 'veteran'); location.hash = '#/'; rerender(); if (typeof livePublish === 'function') livePublish(); toast(`Du prøver nu appen som ${S.role === 'veteran' ? 'veteran' : 'pårørende'}.`); };
+  $('#out').onclick = () => { if (typeof liveLeave === 'function') liveLeave(); S = {}; save(); IMP = null; history.replaceState(null, '', location.pathname); route(); };
 }
 function notifikationer() {
   const N = notifs();
@@ -1360,5 +1390,4 @@ function om() {
 /* ================================================================== start */
 if (S.extra) Object.assign(PERSONER, S.extra);
 if ('serviceWorker' in navigator && location.protocol === 'https:') { navigator.serviceWorker.register('sw.js').catch(() => {}); }
-route();
-lockScreen();
+/* Opstart sker sidst i live.js */

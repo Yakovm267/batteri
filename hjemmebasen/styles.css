@@ -259,3 +259,6 @@ details.card summary { font-weight: 500; cursor: pointer; list-style: none } det
 .legend span { display: inline-flex; align-items: center; gap: 5px }
 
 .chkhead { display: grid; gap: 10px } .chkhead .pick { display: flex; gap: 8px } .chkhead .pick > * { flex: 1 }
+
+/* online-prik i chatlisten */
+.ondot { position: absolute; right: -1px; bottom: -1px; width: 13px; height: 13px; border-radius: 50%; background: #2aa84f; border: 2.5px solid var(--beige) }

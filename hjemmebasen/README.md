@@ -8,6 +8,7 @@
 - **Familiens batterier:** vilkårligt mange, hver kan skjules og have notifikation for sig.
 - **Kalender fra billede (OCR):** uge- og månedskalendere læses på telefonen (Tesseract.js, dansk). Man tjekker hver linje i et skema og godkender til egen kalender (privat) eller til det offentlige program (udbyder).
 - **Hjælpekatalog:** 76 tilbud med kilde og dato og veterankontakter i 98 kommuner fra BuddyChat v0.3 (`katalog.js`).
+- **Live-chat inde i appen:** man vælger persona og skriver sit navn ved login. Alle, der er logget ind, er automatisk med i "Fællesrum (live)" under Buddy netværk → Chat og kan skrive i fællesrummet eller privat. Telefonerne taler direkte sammen (WebRTC via Trystero 0.27, MIT, i `vendor/trystero`); offentlige Nostr-relæer bruges kun til at finde hinanden. Ingen server. Virker bedst på samme wifi eller via én telefons hotspot.
 - **Batteriet-printet** via Web Bluetooth (Bluefy på iPhone, Chrome på Android).
 
 Personer, planer, opslag og aktiviteter er fiktive. Alt gemmes kun på telefonen.
